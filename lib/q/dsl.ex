@@ -52,12 +52,16 @@ defmodule Q.DSL do
       )
     end
 
-    case Keyword.keys(opts) -- [:bind] do
+    case Enum.uniq(Keyword.keys(opts)) -- [:bind] do
       [] ->
         :ok
 
       [key | _] ->
         compile_error!(env, [], "unknown queue option #{inspect(key)}; the only option is :bind")
+    end
+
+    if length(opts) > 1 do
+      compile_error!(env, [], "duplicate queue option :bind")
     end
 
     entries = Keyword.get(opts, :bind, [])
@@ -93,7 +97,19 @@ defmodule Q.DSL do
   defp bind_entry!({name, meta, context} = var, _env) when is_atom(name) and is_atom(context),
     do: {name, var, meta}
 
-  defp bind_entry!({name, expr}, _env) when is_atom(name) and name not in [nil, true, false, :_],
+  defp bind_entry!({:_, expr}, env) do
+    compile_error!(env, meta(expr), "every input must have a name; _ cannot be bound")
+  end
+
+  defp bind_entry!({name, expr}, env) when name in [nil, true, false] do
+    compile_error!(
+      env,
+      meta(expr),
+      "#{inspect(name)} cannot be bound; step names cannot be nil, true, false or _"
+    )
+  end
+
+  defp bind_entry!({name, expr}, _env) when is_atom(name),
     do: {name, expr, meta(expr)}
 
   defp bind_entry!(other, env) do

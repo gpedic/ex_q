@@ -513,6 +513,16 @@ defmodule Q.DSLTest do
       error = compile_error("queue bind: [_] do\nend")
       assert error.description == "every input must have a name; _ cannot be bound"
 
+      error = compile_error("queue bind: [_: 1] do\nend")
+      assert error.description == "every input must have a name; _ cannot be bound"
+
+      for name <- [nil, true, false] do
+        error = compile_error("queue bind: [#{inspect(name)}: 1] do\nend")
+
+        assert error.description ==
+                 "#{inspect(name)} cannot be bound; step names cannot be nil, true, false or _"
+      end
+
       error = compile_error("queue bind: :a do\nend")
       assert error.description =~ "expected bind: to be a list of variables or `name: expr` pairs"
     end
@@ -520,6 +530,9 @@ defmodule Q.DSLTest do
     test "other queue options are rejected" do
       error = compile_error("queue timeout: 1 do\nend")
       assert error.description == "unknown queue option :timeout; the only option is :bind"
+
+      error = compile_error("a = 1\nb = 2\nqueue bind: [a], bind: [b] do\nend")
+      assert error.description == "duplicate queue option :bind"
 
       error = compile_error("a = 1\nqueue [a] do\nend")
       assert error.description =~ "bring outside values in with `queue bind: [...] do`"

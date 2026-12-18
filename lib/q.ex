@@ -517,18 +517,50 @@ defmodule Q do
     do: mfa_call!(mod, fun, [], input, order || :prepend)
 
   defp resolve_call!({mod, fun, args}, input, order)
-       when is_atom(mod) and is_atom(fun) and is_list(args),
-       do: mfa_call!(mod, fun, args, input, order || :prepend)
+       when is_atom(mod) and is_atom(fun) and is_list(args) do
+    unless proper_list?(args) do
+      raise ArgumentError,
+            "expected a function, {module, function} or {module, function, args}, got: #{Kernel.inspect({mod, fun, args})}"
+    end
+
+    mfa_call!(mod, fun, args, input, order || :prepend)
+  end
 
   defp resolve_call!(other, _input, _order) do
     raise ArgumentError,
           "expected a function, {module, function} or {module, function, args}, got: #{Kernel.inspect(other)}"
   end
 
-  defp normalize_params!(keys) when is_list(keys), do: {keys, nil}
+  defp normalize_params!(keys) when is_list(keys) do
+    unless proper_list?(keys) do
+      raise ArgumentError,
+            "expected params to be a list of names or a {names, opts} tuple, got: #{Kernel.inspect(keys)}"
+    end
+
+    {keys, nil}
+  end
 
   defp normalize_params!({keys, opts}) when is_list(keys) and is_list(opts) do
-    case Keyword.keys(opts) -- [:order] do
+    unless proper_list?(keys) do
+      raise ArgumentError,
+            "expected params to be a list of names or a {names, opts} tuple, got: #{Kernel.inspect({keys, opts})}"
+    end
+
+    {keys, parse_params_order!(opts)}
+  end
+
+  defp normalize_params!(params) do
+    raise ArgumentError,
+          "expected params to be a list of names or a {names, opts} tuple, got: #{Kernel.inspect(params)}"
+  end
+
+  defp parse_params_order!(opts) do
+    unless Keyword.keyword?(opts) do
+      raise ArgumentError,
+            "expected params options to be a keyword list, got: #{Kernel.inspect(opts)}"
+    end
+
+    case Enum.uniq(Keyword.keys(opts)) -- [:order] do
       [] ->
         :ok
 
@@ -537,12 +569,16 @@ defmodule Q do
               "unknown params options #{Kernel.inspect(unknown)}, the only supported option is :order"
     end
 
+    if length(opts) > 1 do
+      raise ArgumentError, "duplicate params option :order"
+    end
+
     case Keyword.fetch(opts, :order) do
       :error ->
-        {keys, nil}
+        nil
 
       {:ok, order} when order in [:prepend, :append] ->
-        {keys, order}
+        order
 
       {:ok, order} ->
         raise ArgumentError,
@@ -550,10 +586,9 @@ defmodule Q do
     end
   end
 
-  defp normalize_params!(params) do
-    raise ArgumentError,
-          "expected params to be a list of names or a {names, opts} tuple, got: #{Kernel.inspect(params)}"
-  end
+  defp proper_list?([]), do: true
+  defp proper_list?([_ | rest]), do: proper_list?(rest)
+  defp proper_list?(_), do: false
 
   defp fun_input!(fun, input) do
     {:arity, arity} = Function.info(fun, :arity)
