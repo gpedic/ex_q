@@ -270,25 +270,38 @@ defmodule Q.DSL do
   end
 
   defp references(expr, steps) do
-    {_expr, vars} =
-      Macro.prewalk(expr, %{}, fn
-        # Module attributes look like variables inside @
-        {:@, _meta, _args}, vars ->
-          {nil, vars}
-
-        {name, meta, context} = var, vars when is_atom(name) and is_atom(context) ->
-          if name in steps do
-            {var, Map.put_new(vars, name, {name, Keyword.take(meta, [:counter]), context})}
-          else
-            {var, vars}
-          end
-
-        node, vars ->
-          {node, vars}
-      end)
-
+    {_expr, vars} = Macro.prewalk(expr, %{}, &collect_ref(&1, &2, steps))
     vars |> Enum.sort() |> Enum.map(&elem(&1, 1))
   end
+
+  # Module attributes look like variables inside @
+  defp collect_ref({:@, _meta, _args}, vars, _steps), do: {nil, vars}
+
+  # Nested queue blocks are their own scope: only their options (bind:)
+  # can reference outer steps, not their do block.
+  defp collect_ref({:queue, _meta, args}, vars, _steps) when is_list(args),
+    do: {nested_queue_opts(args), vars}
+
+  defp collect_ref({{:., _, [{:__aliases__, _, [:Q]}, :queue]}, _meta, args}, vars, _steps)
+       when is_list(args),
+       do: {nested_queue_opts(args), vars}
+
+  defp collect_ref({name, meta, context} = var, vars, steps)
+       when is_atom(name) and is_atom(context) do
+    if name in steps do
+      {var, Map.put_new(vars, name, {name, Keyword.take(meta, [:counter]), context})}
+    else
+      {var, vars}
+    end
+  end
+
+  defp collect_ref(node, vars, _steps), do: {node, vars}
+
+  defp nested_queue_opts([opts, [do: _block]]), do: opts
+  defp nested_queue_opts([opts]) when is_list(opts), do: strip_do(opts)
+  defp nested_queue_opts(args), do: args
+
+  defp strip_do(opts), do: if(Keyword.keyword?(opts), do: Keyword.delete(opts, :do), else: opts)
 
   defp meta({_name, meta, _args}) when is_list(meta), do: meta
   defp meta(_statement), do: []
