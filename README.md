@@ -334,7 +334,7 @@ A failed child's state is only in that nested tuple, so that's where to find wha
 
 If a later step fails instead, the child finished, and its state is under its name as usual.
 
-To store a queue without running it, use `=` or return `{:ok, queue}`.
+To store a queue without running it, use `=` or return `{:ok, queue}`. Return the queue itself rather than calling `execute/1` on it; returning a 4-tuple `{:error, step, reason, state}` from a `<-` step raises.
 
 ## Debugging
 

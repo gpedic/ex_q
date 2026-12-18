@@ -239,7 +239,7 @@ defmodule QTest do
               }} = result
     end
 
-    test "the only the requested params are passed" do
+    test "only the requested params are passed" do
       result =
         Q.new()
         |> Q.run(:read2, fn _ -> {:ok, "hello world"} end)
@@ -1026,7 +1026,7 @@ defmodule QTest do
   end
 
   describe "negative cases" do
-    test "duplicating an operation will raise and error" do
+    test "duplicating an operation will raise an error" do
       fun = fn _ -> {:ok, :ok} end
 
       assert_raise ArgumentError, ~r":run is already a step in this queue", fn ->

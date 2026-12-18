@@ -317,7 +317,8 @@ defmodule Q do
   The function's return value decides what happens next: `{:ok, value}` stores `value`
   under `name`; `{:error, reason}` or `:error` stops the queue; `{:halt, value}` stores
   `value` and stops the queue with success; a queue runs as a child, with its state stored
-  under `name`; and any other value is stored as is. See the module documentation.
+  under `name`; a 4-tuple `{:error, step, reason, state}` (such as from an already-executed
+  queue) raises; and any other value is stored as is. See the module documentation.
 
   ## Params
 

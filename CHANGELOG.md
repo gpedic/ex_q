@@ -7,8 +7,7 @@
 Steps in a `queue` block are now bindings, named after their variable. A step's inputs are the earlier steps its expression uses, so atom names, params lists and function wrappers are gone:
 
 ```elixir
-queue do
-  input = data
+queue bind: [input: data] do
   decoded <- Base.decode64(input)
   upper = String.upcase(decoded)
 end
@@ -19,7 +18,7 @@ The 1.x syntax is removed, and its calls inside a `queue` block are a compile er
 
 | 1.x | 2.0 |
 |---|---|
-| `put(:input, data)` | `input = data` |
+| `put(:input, data)` | `queue bind: [input: data] do` (outside value) or `input = expr` |
 | `run(:decoded, &Base.decode64/1, [:input])` | `decoded <- Base.decode64(input)` |
 | `run(:valid, fn %{decoded: d} -> validate(d) end)` | `valid <- validate(decoded)` |
 | `run(:cs, {Mod, :changeset, [%S{}]}, {[:a, :b], order: :append})` | `cs <- Mod.changeset(%S{}, a, b)` |

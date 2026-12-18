@@ -1,5 +1,5 @@
 defmodule Q.DSLTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case
   import ExUnit.CaptureIO
   # A plain import, to check that nothing in Q clashes with Kernel
   import Q
@@ -607,6 +607,39 @@ defmodule Q.DSLTest do
     test "a nested block on the same line sees only what it binds" do
       code = "queue(do: (name = 1; inner <- queue(do: copy = name)))"
       assert undefined_in_block(code) =~ ~s(undefined variable "name")
+    end
+
+    test "an inline nested block does not capture outer steps it does not bind" do
+      q =
+        queue do
+          a = 1
+          b = 2
+
+          inner <-
+            queue bind: [b] do
+              a = b + 1
+            end
+        end
+
+      assert {:step, :inner, :run, {:fun, _fun, {:keys, [:b]}}} =
+               Enum.find(q.operations, &match?({:step, :inner, _, _}, &1))
+
+      assert execute(q) == {:ok, %{a: 1, b: 2, inner: %{b: 2, a: 3}}}
+
+      q_no_bind =
+        queue do
+          a = 1
+
+          inner <-
+            queue do
+              a = 2
+            end
+        end
+
+      assert {:step, :inner, :run, {:fun, _fun, :none}} =
+               Enum.find(q_no_bind.operations, &match?({:step, :inner, _, _}, &1))
+
+      assert execute(q_no_bind) == {:ok, %{a: 1, inner: %{a: 2}}}
     end
 
     test "bindings local to an expression keep working" do
