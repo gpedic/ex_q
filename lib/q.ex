@@ -345,9 +345,10 @@ defmodule Q do
 
   ## Options
 
-  - `:order` - for `{module, function, args}` steps, whether the inputs go before
-    (`:prepend`, the default) or after (`:append`) `args`. Passing it with a function or
-    capture raises `ArgumentError`: a function receives its inputs in the order of `params`.
+  - `:order` - for `{module, function}` or `{module, function, args}` steps, whether the
+    inputs go before (`:prepend`, the default) or after (`:append`) `args`. Passing it with
+    a function or capture raises `ArgumentError`: a function receives its inputs in the order
+    of `params`.
 
   ## Example
       iex> Q.new()
@@ -532,7 +533,7 @@ defmodule Q do
 
   defp resolve_call!(fun, _input, _order) when is_function(fun) do
     raise ArgumentError,
-          "the :order option only applies to {module, function, args} steps; " <>
+          "the :order option only applies to {module, function} or {module, function, args} steps; " <>
             "a function receives its inputs in the order of its params list"
   end
 
@@ -687,10 +688,10 @@ defmodule Q do
       %Q{operations: operations} ->
         run_child(name, operations, state)
 
-      {:error, _name, _reason, _state} = executed ->
+      {:error, child_step, _reason, child_state} when is_map(child_state) ->
         raise "expected step #{Kernel.inspect(name)} to return a queue, not the result " <>
-                "of executing one, got: #{Kernel.inspect(executed)}; return the queue instead " <>
-                "of executing it, so it runs as a child"
+                "of executing one (failed at #{Kernel.inspect(child_step)}); return the queue " <>
+                "instead of executing it, so it runs as a child"
 
       # Anything else is a plain value, stored as is
       value ->
