@@ -1,0 +1,32 @@
+version = 1
+
+[project]
+name = "ex_q"
+base_branch = "origin/master"
+github = "gpedic/ex_q"
+
+# Matches .tool-versions.
+[tools]
+erlang = "28.5"
+elixir = "1.20.4-otp-28"
+
+[[cache]]
+path = "deps"
+manifests = ["mix.exs", "mix.lock"]
+
+[[cache]]
+path = "_build"
+optional = true
+manifests = ["mix.exs", "mix.lock", ".tool-versions"]
+invalidate = ["*/lib/ex_q"]
+
+[[setup]]
+name = "Elixir deps"
+run = "mix local.hex --force && mix local.rebar --force && mix deps.get && MIX_ENV=test mix deps.compile"
+
+# Untracked output a slot may leave behind: Dialyzer PLTs, coverage and docs.
+[recycle]
+ignored = ["priv/plts/", "cover/", "doc/"]
+
+[session]
+prompt = ["This is an Elixir library with no server or database. Run tests with `mix test`; CI also runs `mix format --check-formatted`, `mix compile --warnings-as-errors`, `mix credo --strict` and `mix dialyzer`."]
