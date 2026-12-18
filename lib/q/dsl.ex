@@ -93,11 +93,20 @@ defmodule Q.DSL do
     compile_error!(env, meta, "every input must have a name; _ cannot be bound")
   end
 
+  defp bind_entry!({name, meta, context}, env)
+       when is_atom(context) and name in @special_forms do
+    compile_error!(env, meta, "#{name} is a special form and cannot name a step")
+  end
+
   defp bind_entry!({name, meta, context} = var, _env) when is_atom(name) and is_atom(context),
     do: {name, var, meta}
 
   defp bind_entry!({:_, expr}, env) do
     compile_error!(env, meta(expr), "every input must have a name; _ cannot be bound")
+  end
+
+  defp bind_entry!({name, expr}, env) when name in @special_forms do
+    compile_error!(env, meta(expr), "#{name} is a special form and cannot name a step")
   end
 
   defp bind_entry!({name, expr}, env) when name in [nil, true, false] do
@@ -230,6 +239,11 @@ defmodule Q.DSL do
 
   defp step_name!({:_, _meta, context}, _op, meta, env) when is_atom(context) do
     compile_error!(env, meta, "every step must have a name; _ cannot name a step")
+  end
+
+  defp step_name!({name, _meta, context}, _op, meta, env)
+       when is_atom(context) and name in @special_forms do
+    compile_error!(env, meta, "#{name} is a special form and cannot name a step")
   end
 
   defp step_name!({name, _meta, context}, _op, _meta_op, _env)

@@ -131,12 +131,26 @@ defmodule QTest do
       refute function_exported?(Q, :exec, 1)
     end
 
-    test "a step returning an executed queue's error points at returning the queue" do
-      failing = Q.new() |> Q.run(:inner, fn -> {:error, :boom} end, [])
+    test "a step returning an executed queue's error points at returning the queue without leaking state" do
+      failing =
+        Q.new()
+        |> Q.put(:password, "hunter2")
+        |> Q.run(:inner, fn -> {:error, :boom} end, [])
 
-      assert_raise RuntimeError, ~r/return the queue instead of executing it/, fn ->
-        Q.new() |> Q.run(:child, fn -> Q.execute(failing) end, []) |> Q.execute()
-      end
+      error =
+        assert_raise RuntimeError, ~r/return the queue instead of executing it/, fn ->
+          Q.new() |> Q.run(:child, fn -> Q.execute(failing) end, []) |> Q.execute()
+        end
+
+      assert error.message =~ ":inner"
+      refute error.message =~ "hunter2"
+    end
+
+    test "a 4-tuple starting with :error whose 4th element is not a map is stored as is" do
+      value = {:error, :a, :b, :not_a_map}
+
+      assert Q.new() |> Q.run(:step, fn -> value end, []) |> Q.execute() ==
+               {:ok, %{step: value}}
     end
   end
 
@@ -271,7 +285,7 @@ defmodule QTest do
 
       for fun <- [fn a -> {:ok, a * 2} end, &TestInputs.result/1], order <- [:append, :prepend] do
         assert_raise ArgumentError,
-                     ~r/the :order option only applies to \{module, function, args\}/,
+                     ~r/the :order option only applies to \{module, function\} or \{module, function, args\}/,
                      fn ->
                        Q.run(q, :b, fun, {[:a], order: order})
                      end

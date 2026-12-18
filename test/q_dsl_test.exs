@@ -558,6 +558,19 @@ defmodule Q.DSLTest do
                  "#{inspect(name)} cannot be bound; step names cannot be nil, true, false or _"
       end
 
+      for special <- [:__MODULE__, :__ENV__, :__DIR__, :__CALLER__, :__STACKTRACE__] do
+        error = compile_error("queue bind: [#{special}] do\nend")
+        assert error.description == "#{special} is a special form and cannot name a step"
+
+        error = compile_error("queue bind: [#{special}: 1] do\nend")
+        assert error.description == "#{special} is a special form and cannot name a step"
+
+        for op <- ["=", "<-"] do
+          error = compile_error("queue do\n  #{special} #{op} 1\nend")
+          assert error.description == "#{special} is a special form and cannot name a step"
+        end
+      end
+
       error = compile_error("queue bind: :a do\nend")
       assert error.description =~ "expected bind: to be a list of variables or `name: expr` pairs"
     end
