@@ -317,6 +317,41 @@ defmodule QTest do
         |> Q.run(:b, {Map, :fetch, []}, {[:a], ordr: :append})
       end
     end
+
+    test "duplicate :order option raises when the step is added" do
+      assert_raise ArgumentError, "duplicate params option :order", fn ->
+        Q.new()
+        |> Q.put(:a, 1)
+        |> Q.run(:b, {Map, :fetch, [%{a: 1}]}, {[:a], [order: :prepend, order: :append]})
+      end
+    end
+
+    test "non-keyword params options raise ArgumentError" do
+      q = Q.new() |> Q.put(:a, 1)
+
+      for opts <- [[:order], [{1, :append}], [{:order, :append} | :bad]] do
+        assert_raise ArgumentError, ~r/expected params options to be a keyword list/, fn ->
+          # credo:disable-for-next-line Credo.Check.Refactor.Apply
+          apply(Q, :run, [q, :b, {Map, :fetch, [%{a: 1}]}, {[:a], opts}])
+        end
+      end
+    end
+
+    test "improper lists in params or MFA args raise ArgumentError" do
+      q = Q.new() |> Q.put(:a, 1)
+
+      for bad_params <- [[:a | :b], {[:a | :b], []}] do
+        assert_raise ArgumentError, ~r/expected params to be a list of names/, fn ->
+          # credo:disable-for-next-line Credo.Check.Refactor.Apply
+          apply(Q, :run, [q, :b, {Map, :fetch, [%{a: 1}]}, bad_params])
+        end
+      end
+
+      assert_raise ArgumentError, ~r/expected a function, \{module, function\}/, fn ->
+        # credo:disable-for-next-line Credo.Check.Refactor.Apply
+        apply(Q, :run, [q, :b, {Map, :fetch, [%{a: 1} | :bad]}, [:a]])
+      end
+    end
   end
 
   describe "queue inputs" do
