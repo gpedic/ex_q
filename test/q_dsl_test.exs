@@ -486,6 +486,41 @@ defmodule Q.DSLTest do
       assert execute(q) == {:ok, %{order: %{id: 1}, limit: 100, total: 50, over: false}}
     end
 
+    test "inline do: syntax works with bind:" do
+      x = 10
+      q = queue(bind: [x], do: doubled = x * 2)
+      assert execute(q) == {:ok, %{x: 10, doubled: 20}}
+
+      q2 =
+        queue(
+          bind: [x],
+          do:
+            (
+              a = x + 1
+              b = a * 2
+            )
+        )
+
+      assert execute(q2) == {:ok, %{x: 10, a: 11, b: 22}}
+
+      q3 =
+        queue(
+          do:
+            (
+              name = 1
+              inner <- queue(bind: [name], do: copy = name)
+            )
+        )
+
+      assert execute(q3) == {:ok, %{name: 1, inner: %{name: 1, copy: 1}}}
+
+      error = compile_error("queue(timeout: 1, do: a = 1)")
+      assert error.description == "unknown queue option :timeout; the only option is :bind"
+
+      error = compile_error("a = 1\nqueue(bind: [a])")
+      assert error.description == "expected a `do` block in `queue`"
+    end
+
     test "bound values are evaluated once, when the block is built" do
       q =
         queue bind: [stamp: send(self(), :bound)] do
@@ -566,6 +601,11 @@ defmodule Q.DSLTest do
 
     test "a nested block sees only what it binds" do
       code = "queue do\n  name = 1\n  inner <- queue do\n    copy = name\n  end\nend"
+      assert undefined_in_block(code) =~ ~s(undefined variable "name")
+    end
+
+    test "a nested block on the same line sees only what it binds" do
+      code = "queue(do: (name = 1; inner <- queue(do: copy = name)))"
       assert undefined_in_block(code) =~ ~s(undefined variable "name")
     end
 

@@ -442,8 +442,30 @@ defmodule Q do
       {:ok, %{data: "aGVsbG8=", decoded: "hello", greeting: true}}
   """
   @doc group: "Writing a pipeline"
-  defmacro queue(opts \\ [], do: block) do
+  defmacro queue(opts \\ [], block)
+
+  defmacro queue(opts, do: block) do
     Q.DSL.compile(opts, block, __CALLER__)
+  end
+
+  defmacro queue([], opts) when is_list(opts) do
+    if Keyword.keyword?(opts) do
+      case List.keytake(opts, :do, 0) do
+        {{:do, block}, rest} ->
+          Q.DSL.compile(rest, block, __CALLER__)
+
+        nil ->
+          raise CompileError,
+            file: __CALLER__.file,
+            line: __CALLER__.line,
+            description: "expected a `do` block in `queue`"
+      end
+    else
+      raise CompileError,
+        file: __CALLER__.file,
+        line: __CALLER__.line,
+        description: "expected a `do` block in `queue`"
+    end
   end
 
   defp add_op(%Q{}, {:step, :_, _kind, _}) do
