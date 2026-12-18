@@ -41,7 +41,7 @@ Q runs a chain of steps like `with`, keeps every step's result in a map called t
 - **Don't write `{:ok, user} <- fetch(id)`.** `<-` unwraps `{:ok, value}` itself: write `user <- fetch(id)`.
 - **Don't put `if`, `case` or `cond` around steps.** Put the conditional inside a step: `approval <- if total > 100, do: request(order), else: {:ok, nil}`.
 - **A boolean check doesn't stop the queue.** `<-` stores `false`. Write `ok <- if valid?(x), do: {:ok, true}, else: {:error, :invalid}`.
-- **Don't execute a queue you return from a step.** Return the queue itself, so it runs as a child.
+- **Don't execute a queue you return from a step.** Return the queue itself, so it runs as a child. Returning a 4-tuple `{:error, step, reason, state}` from a `<-` step raises.
 - **Don't put a `queue` block inside a `defq` body.** The body already is one: write the steps directly.
 - **A block has a fixed set of steps.** For a step per item, or names like `{:reserve, sku}`, use the functional API: `Q.new/0`, then `Q.run/4` in `Enum.reduce/3`, then `Q.execute/1`.
 - **Step names must be unique.** If per-item names can repeat, add the item's position: `{:reserve, index}`.

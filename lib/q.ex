@@ -1,7 +1,7 @@
 defmodule Q do
   @moduledoc """
-  A `with` that remembers: a chain of named steps, run with `execute/1`, that keeps every
-  step's result.
+  Pipelines of named steps for Elixir, written like a `with` chain. Intermediate results are
+  kept, and failures report the failing step together with the state accumulated so far.
 
   Each step's result is stored under the step's name, in a map called the state. When a step
   fails, `execute/1` returns the step's name, its error and the state built so far.
@@ -324,7 +324,8 @@ defmodule Q do
   The function's return value decides what happens next: `{:ok, value}` stores `value`
   under `name`; `{:error, reason}` or `:error` stops the queue; `{:halt, value}` stores
   `value` and stops the queue with success; a queue runs as a child, with its state stored
-  under `name`; and any other value is stored as is. See the module documentation.
+  under `name`; a 4-tuple `{:error, step, reason, state}` (such as from an already-executed
+  queue) raises; and any other value is stored as is. See the module documentation.
 
   ## Params
 
@@ -351,9 +352,10 @@ defmodule Q do
 
   ## Options
 
-  - `:order` - for `{module, function, args}` steps, whether the inputs go before
-    (`:prepend`, the default) or after (`:append`) `args`. Passing it with a function or
-    capture raises `ArgumentError`: a function receives its inputs in the order of `params`.
+  - `:order` - for `{module, function}` or `{module, function, args}` steps, whether the
+    inputs go before (`:prepend`, the default) or after (`:append`) `args`. Passing it with
+    a function or capture raises `ArgumentError`: a function receives its inputs in the order
+    of `params`.
 
   ## Example
       iex> Q.new()
@@ -449,8 +451,30 @@ defmodule Q do
       {:ok, %{data: "aGVsbG8=", decoded: "hello", greeting: true}}
   """
   @doc group: "Writing a pipeline"
-  defmacro queue(opts \\ [], do: block) do
+  defmacro queue(opts \\ [], block)
+
+  defmacro queue(opts, do: block) do
     Q.DSL.compile(opts, block, __CALLER__)
+  end
+
+  defmacro queue([], opts) when is_list(opts) do
+    if Keyword.keyword?(opts) do
+      case List.keytake(opts, :do, 0) do
+        {{:do, block}, rest} ->
+          Q.DSL.compile(rest, block, __CALLER__)
+
+        nil ->
+          raise CompileError,
+            file: __CALLER__.file,
+            line: __CALLER__.line,
+            description: "expected a `do` block in `queue`"
+      end
+    else
+      raise CompileError,
+        file: __CALLER__.file,
+        line: __CALLER__.line,
+        description: "expected a `do` block in `queue`"
+    end
   end
 
   @doc """
@@ -562,7 +586,7 @@ defmodule Q do
 
   defp resolve_call!(fun, _input, _order) when is_function(fun) do
     raise ArgumentError,
-          "the :order option only applies to {module, function, args} steps; " <>
+          "the :order option only applies to {module, function} or {module, function, args} steps; " <>
             "a function receives its inputs in the order of its params list"
   end
 
@@ -570,18 +594,50 @@ defmodule Q do
     do: mfa_call!(mod, fun, [], input, order || :prepend)
 
   defp resolve_call!({mod, fun, args}, input, order)
-       when is_atom(mod) and is_atom(fun) and is_list(args),
-       do: mfa_call!(mod, fun, args, input, order || :prepend)
+       when is_atom(mod) and is_atom(fun) and is_list(args) do
+    unless proper_list?(args) do
+      raise ArgumentError,
+            "expected a function, {module, function} or {module, function, args}, got: #{Kernel.inspect({mod, fun, args})}"
+    end
+
+    mfa_call!(mod, fun, args, input, order || :prepend)
+  end
 
   defp resolve_call!(other, _input, _order) do
     raise ArgumentError,
           "expected a function, {module, function} or {module, function, args}, got: #{Kernel.inspect(other)}"
   end
 
-  defp normalize_params!(keys) when is_list(keys), do: {keys, nil}
+  defp normalize_params!(keys) when is_list(keys) do
+    unless proper_list?(keys) do
+      raise ArgumentError,
+            "expected params to be a list of names or a {names, opts} tuple, got: #{Kernel.inspect(keys)}"
+    end
+
+    {keys, nil}
+  end
 
   defp normalize_params!({keys, opts}) when is_list(keys) and is_list(opts) do
-    case Keyword.keys(opts) -- [:order] do
+    unless proper_list?(keys) do
+      raise ArgumentError,
+            "expected params to be a list of names or a {names, opts} tuple, got: #{Kernel.inspect({keys, opts})}"
+    end
+
+    {keys, parse_params_order!(opts)}
+  end
+
+  defp normalize_params!(params) do
+    raise ArgumentError,
+          "expected params to be a list of names or a {names, opts} tuple, got: #{Kernel.inspect(params)}"
+  end
+
+  defp parse_params_order!(opts) do
+    unless Keyword.keyword?(opts) do
+      raise ArgumentError,
+            "expected params options to be a keyword list, got: #{Kernel.inspect(opts)}"
+    end
+
+    case Enum.uniq(Keyword.keys(opts)) -- [:order] do
       [] ->
         :ok
 
@@ -590,12 +646,16 @@ defmodule Q do
               "unknown params options #{Kernel.inspect(unknown)}, the only supported option is :order"
     end
 
+    if length(opts) > 1 do
+      raise ArgumentError, "duplicate params option :order"
+    end
+
     case Keyword.fetch(opts, :order) do
       :error ->
-        {keys, nil}
+        nil
 
       {:ok, order} when order in [:prepend, :append] ->
-        {keys, order}
+        order
 
       {:ok, order} ->
         raise ArgumentError,
@@ -603,10 +663,9 @@ defmodule Q do
     end
   end
 
-  defp normalize_params!(params) do
-    raise ArgumentError,
-          "expected params to be a list of names or a {names, opts} tuple, got: #{Kernel.inspect(params)}"
-  end
+  defp proper_list?([]), do: true
+  defp proper_list?([_ | rest]), do: proper_list?(rest)
+  defp proper_list?(_), do: false
 
   defp fun_input!(fun, input) do
     {:arity, arity} = Function.info(fun, :arity)
@@ -682,10 +741,10 @@ defmodule Q do
       %Q{operations: operations} ->
         run_child(name, operations, state)
 
-      {:error, _name, _reason, _state} = executed ->
+      {:error, child_step, _reason, child_state} when is_map(child_state) ->
         raise "expected step #{Kernel.inspect(name)} to return a queue, not the result " <>
-                "of executing one, got: #{Kernel.inspect(executed)}; return the queue instead " <>
-                "of executing it, so it runs as a child"
+                "of executing one (failed at #{Kernel.inspect(child_step)}); return the queue " <>
+                "instead of executing it, so it runs as a child"
 
       # Anything else is a plain value, stored as is
       value ->

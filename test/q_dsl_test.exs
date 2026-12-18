@@ -1,5 +1,5 @@
 defmodule Q.DSLTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case
   import ExUnit.CaptureIO
   # A plain import, to check that nothing in Q clashes with Kernel
   import Q
@@ -31,6 +31,8 @@ defmodule Q.DSLTest do
     defq nested(name) do
       inner <- secret(name)
     end
+
+    defq inline(x), do: doubled = x * 2
   end
 
   defp positive(n) when n > 0, do: {:ok, n}
@@ -513,6 +515,41 @@ defmodule Q.DSLTest do
       assert execute(q) == {:ok, %{order: %{id: 1}, limit: 100, total: 50, over: false}}
     end
 
+    test "inline do: syntax works with bind:" do
+      x = 10
+      q = queue(bind: [x], do: doubled = x * 2)
+      assert execute(q) == {:ok, %{x: 10, doubled: 20}}
+
+      q2 =
+        queue(
+          bind: [x],
+          do:
+            (
+              a = x + 1
+              b = a * 2
+            )
+        )
+
+      assert execute(q2) == {:ok, %{x: 10, a: 11, b: 22}}
+
+      q3 =
+        queue(
+          do:
+            (
+              name = 1
+              inner <- queue(bind: [name], do: copy = name)
+            )
+        )
+
+      assert execute(q3) == {:ok, %{name: 1, inner: %{name: 1, copy: 1}}}
+
+      error = compile_error("queue(timeout: 1, do: a = 1)")
+      assert error.description == "unknown queue option :timeout; the only option is :bind"
+
+      error = compile_error("a = 1\nqueue(bind: [a])")
+      assert error.description == "expected a `do` block in `queue`"
+    end
+
     test "bound values are evaluated once, when the block is built" do
       q =
         queue bind: [stamp: send(self(), :bound)] do
@@ -540,6 +577,29 @@ defmodule Q.DSLTest do
       error = compile_error("queue bind: [_] do\nend")
       assert error.description == "every input must have a name; _ cannot be bound"
 
+      error = compile_error("queue bind: [_: 1] do\nend")
+      assert error.description == "every input must have a name; _ cannot be bound"
+
+      for name <- [nil, true, false] do
+        error = compile_error("queue bind: [#{inspect(name)}: 1] do\nend")
+
+        assert error.description ==
+                 "#{inspect(name)} cannot be bound; step names cannot be nil, true, false or _"
+      end
+
+      for special <- [:__MODULE__, :__ENV__, :__DIR__, :__CALLER__, :__STACKTRACE__] do
+        error = compile_error("queue bind: [#{special}] do\nend")
+        assert error.description == "#{special} is a special form and cannot name a step"
+
+        error = compile_error("queue bind: [#{special}: 1] do\nend")
+        assert error.description == "#{special} is a special form and cannot name a step"
+
+        for op <- ["=", "<-"] do
+          error = compile_error("queue do\n  #{special} #{op} 1\nend")
+          assert error.description == "#{special} is a special form and cannot name a step"
+        end
+      end
+
       error = compile_error("queue bind: :a do\nend")
       assert error.description =~ "expected bind: to be a list of variables or `name: expr` pairs"
     end
@@ -547,6 +607,9 @@ defmodule Q.DSLTest do
     test "other queue options are rejected" do
       error = compile_error("queue timeout: 1 do\nend")
       assert error.description == "unknown queue option :timeout; the only option is :bind"
+
+      error = compile_error("a = 1\nb = 2\nqueue bind: [a], bind: [b] do\nend")
+      assert error.description == "duplicate queue option :bind"
 
       error = compile_error("a = 1\nqueue [a] do\nend")
       assert error.description =~ "bring outside values in with `queue bind: [...] do`"
@@ -581,6 +644,44 @@ defmodule Q.DSLTest do
     test "a nested block sees only what it binds" do
       code = "queue do\n  name = 1\n  inner <- queue do\n    copy = name\n  end\nend"
       assert undefined_in_block(code) =~ ~s(undefined variable "name")
+    end
+
+    test "a nested block on the same line sees only what it binds" do
+      code = "queue(do: (name = 1; inner <- queue(do: copy = name)))"
+      assert undefined_in_block(code) =~ ~s(undefined variable "name")
+    end
+
+    test "an inline nested block does not capture outer steps it does not bind" do
+      q =
+        queue do
+          a = 1
+          b = 2
+
+          inner <-
+            queue bind: [b] do
+              a = b + 1
+            end
+        end
+
+      assert {:step, :inner, :run, {:fun, _fun, {:keys, [:b]}}} =
+               Enum.find(q.operations, &match?({:step, :inner, _, _}, &1))
+
+      assert execute(q) == {:ok, %{a: 1, b: 2, inner: %{b: 2, a: 3}}}
+
+      q_no_bind =
+        queue do
+          a = 1
+
+          inner <-
+            queue do
+              a = 2
+            end
+        end
+
+      assert {:step, :inner, :run, {:fun, _fun, :none}} =
+               Enum.find(q_no_bind.operations, &match?({:step, :inner, _, _}, &1))
+
+      assert execute(q_no_bind) == {:ok, %{a: 1, inner: %{a: 2}}}
     end
 
     test "bindings local to an expression keep working" do
@@ -637,6 +738,15 @@ defmodule Q.DSLTest do
     test "a defq queue runs as a child step" do
       assert execute(Pipelines.nested("joe")) ==
                {:ok, %{name: "joe", inner: %{x: "joe", hidden: "joe"}}}
+    end
+
+    test "single-line do: syntax works" do
+      assert execute(Pipelines.inline(3)) == {:ok, %{x: 3, doubled: 6}}
+    end
+
+    test "duplicate argument names are rejected" do
+      error = compile_error("defmodule DupArgs do\n  defq f(a, a) do\n    b = a\n  end\nend")
+      assert error.description == "a is bound twice"
     end
 
     test "arguments must be plain variables, and the error says what to do instead" do

@@ -5,7 +5,7 @@
 
 # Q
 
-Q is a `with` that remembers. You get the result of every step, and when one fails, its name, its error and everything before it.
+Q builds pipelines of named steps for Elixir, written like a `with` chain. Intermediate results are kept, and failures report the failing step together with the state accumulated so far.
 
 ## The problem with `with`
 
@@ -349,7 +349,7 @@ A failed child's state is only in that nested tuple, so that's where to find wha
 
 If a later step fails instead, the child finished, and its state is under its name as usual.
 
-To store a queue without running it, use `=` or return `{:ok, queue}`.
+To store a queue without running it, use `=` or return `{:ok, queue}`. Return the queue itself rather than calling `execute/1` on it; returning a 4-tuple `{:error, step, reason, state}` from a `<-` step raises.
 
 ## Debugging
 
