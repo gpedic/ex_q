@@ -71,6 +71,8 @@ defmodule Q.MixProject do
   defp docs() do
     [
       main: "readme",
+      logo: "assets/icon.svg",
+      assets: %{"assets" => "assets"},
       source_ref: "v#{@version}",
       source_url: @url,
       skip_undefined_reference_warnings_on: ["CHANGELOG.md"],
