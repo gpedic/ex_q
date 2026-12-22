@@ -18,6 +18,7 @@ defmodule Q.DSL do
   @old_calls [:put, :run, :let, :inspect]
   @conditionals [:if, :unless, :case, :cond]
   @special_forms [:__MODULE__, :__ENV__, :__DIR__, :__CALLER__, :__STACKTRACE__]
+  @non_head_forms [:{}, :%{}, :<<>>, :__block__, :__aliases__, :fn, :->, :., :&, :@, :^, :|]
 
   @bindings "in a queue block, steps are bindings named by their variable: " <>
               "`name = expr` for values and functions that can't fail, `name <- expr` for " <>
@@ -39,6 +40,92 @@ defmodule Q.DSL do
       unquote_splicing(binds ++ body)
       queue
     end
+  end
+
+  # `defq name(a, b) do ... end` is `def name(a, b), do: queue bind: [a, b] do ... end`.
+  # The head is passed through as written, so guards work; its arguments are the
+  # bound inputs and must be plain variables.
+  def define(kind, head, block, caller) do
+    env = %{caller: caller}
+    label = if kind == :def, do: "defq", else: "defpq"
+    args = head_args!(head, label, env)
+
+    queue =
+      quote do
+        Q.queue([bind: unquote(args)], do: unquote(block))
+      end
+
+    case kind do
+      :def -> quote do: def(unquote(head), do: unquote(queue))
+      :defp -> quote do: defp(unquote(head), do: unquote(queue))
+    end
+  end
+
+  defp head_args!({:when, _meta, [call, _guard]}, label, env), do: head_args!(call, label, env)
+
+  defp head_args!({name, _meta, args} = head, label, env)
+       when is_atom(name) and (is_list(args) or is_nil(args)) do
+    arg_list = args || []
+
+    if name in @non_head_forms or Macro.operator?(name, length(arg_list)) do
+      bad_head!(head, label, env)
+    else
+      Enum.map(arg_list, &head_arg!(&1, label, env))
+    end
+  end
+
+  defp head_args!(head, label, env), do: bad_head!(head, label, env)
+
+  defp head_arg!({:_, meta, context}, label, env) when is_atom(context) do
+    compile_error!(
+      env,
+      meta,
+      "#{label} arguments must be named; _ cannot be an input, since each argument " <>
+        "becomes a step named after its variable"
+    )
+  end
+
+  defp head_arg!({var, meta, context} = arg, label, env)
+       when is_atom(var) and is_atom(context) do
+    if var not in @special_forms and String.starts_with?(Atom.to_string(var), "_") do
+      compile_error!(
+        env,
+        meta,
+        "#{label} arguments cannot start with _, got: #{var}; each argument becomes a step " <>
+          "in the queue, so name it without a leading underscore"
+      )
+    else
+      arg
+    end
+  end
+
+  defp head_arg!({:\\, meta, _} = default, label, env) do
+    compile_error!(
+      env,
+      meta,
+      "#{label} arguments must be plain variables, got: #{Macro.to_string(default)}; " <>
+        "for a default, define another function that calls this one with it"
+    )
+  end
+
+  defp head_arg!(other, label, env) do
+    compile_error!(
+      env,
+      meta(other),
+      "#{label} arguments must be plain variables, got: #{Macro.to_string(other)}; " <>
+        "each argument becomes a step named after its variable, so take the value " <>
+        "apart in the steps that use it"
+    )
+  end
+
+  @spec bad_head!(any, String.t(), map) :: no_return()
+  defp bad_head!(head, label, env) do
+    compile_error!(
+      env,
+      meta(head),
+      "expected a function head after #{label}, got: #{Macro.to_string(head)}; " <>
+        "write `#{label} name(arg) do ... end`"
+    )
   end
 
   defp compile_binds!(opts, env) do
@@ -186,6 +273,17 @@ defmodule Q.DSL do
       meta,
       "merge(queue) is not a statement; run a queue as a step with `name <- queue`, " <>
         "its state is stored under `name`"
+    )
+  end
+
+  # A queue block written as a statement, often inside a defq body
+  defp compile_statement({:queue, meta, args}, _steps, env) when is_list(args) do
+    compile_error!(
+      env,
+      meta,
+      "a queue block is not a queue statement; to run it as a child step, bind it: " <>
+        "`name <- queue do ... end`. A defq body is already a queue block, so write the " <>
+        "steps directly"
     )
   end
 

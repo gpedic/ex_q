@@ -73,4 +73,9 @@ jobs:
       run: mix dialyzer --format github
 
     - name: Run Tests
+      if: ${{ !matrix.lint }}
+      run: mix test
+
+    - name: Run Tests with Coverage
+      if: ${{ matrix.lint }}
       run: mix coveralls.github
