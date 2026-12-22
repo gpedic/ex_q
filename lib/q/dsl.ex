@@ -18,6 +18,7 @@ defmodule Q.DSL do
   @old_calls [:put, :run, :let, :inspect]
   @conditionals [:if, :unless, :case, :cond]
   @special_forms [:__MODULE__, :__ENV__, :__DIR__, :__CALLER__, :__STACKTRACE__]
+  @non_head_forms [:{}, :%{}, :<<>>, :__block__, :__aliases__, :fn, :->, :., :&, :@, :^, :|]
 
   @bindings "in a queue block, steps are bindings named by their variable: " <>
               "`name = expr` for values and functions that can't fail, `name <- expr` for " <>
@@ -62,40 +63,63 @@ defmodule Q.DSL do
 
   defp head_args!({:when, _meta, [call, _guard]}, label, env), do: head_args!(call, label, env)
 
-  defp head_args!({name, _meta, args}, label, env)
+  defp head_args!({name, _meta, args} = head, label, env)
        when is_atom(name) and (is_list(args) or is_nil(args)) do
-    Enum.map(args || [], fn
-      {:_, meta, context} when is_atom(context) ->
-        compile_error!(
-          env,
-          meta,
-          "#{label} arguments must be named; _ cannot be an input, since each argument " <>
-            "becomes a step named after its variable"
-        )
+    arg_list = args || []
 
-      {var, _meta, context} = arg when is_atom(var) and is_atom(context) ->
-        arg
-
-      {:\\, meta, _} = default ->
-        compile_error!(
-          env,
-          meta,
-          "#{label} arguments must be plain variables, got: #{Macro.to_string(default)}; " <>
-            "for a default, define another function that calls this one with it"
-        )
-
-      other ->
-        compile_error!(
-          env,
-          meta(other),
-          "#{label} arguments must be plain variables, got: #{Macro.to_string(other)}; " <>
-            "each argument becomes a step named after its variable, so take the value " <>
-            "apart in the steps that use it"
-        )
-    end)
+    if name in @non_head_forms or Macro.operator?(name, length(arg_list)) do
+      bad_head!(head, label, env)
+    else
+      Enum.map(arg_list, &head_arg!(&1, label, env))
+    end
   end
 
-  defp head_args!(head, label, env) do
+  defp head_args!(head, label, env), do: bad_head!(head, label, env)
+
+  defp head_arg!({:_, meta, context}, label, env) when is_atom(context) do
+    compile_error!(
+      env,
+      meta,
+      "#{label} arguments must be named; _ cannot be an input, since each argument " <>
+        "becomes a step named after its variable"
+    )
+  end
+
+  defp head_arg!({var, meta, context} = arg, label, env)
+       when is_atom(var) and is_atom(context) do
+    if var not in @special_forms and String.starts_with?(Atom.to_string(var), "_") do
+      compile_error!(
+        env,
+        meta,
+        "#{label} arguments cannot start with _, got: #{var}; each argument becomes a step " <>
+          "in the queue, so name it without a leading underscore"
+      )
+    else
+      arg
+    end
+  end
+
+  defp head_arg!({:\\, meta, _} = default, label, env) do
+    compile_error!(
+      env,
+      meta,
+      "#{label} arguments must be plain variables, got: #{Macro.to_string(default)}; " <>
+        "for a default, define another function that calls this one with it"
+    )
+  end
+
+  defp head_arg!(other, label, env) do
+    compile_error!(
+      env,
+      meta(other),
+      "#{label} arguments must be plain variables, got: #{Macro.to_string(other)}; " <>
+        "each argument becomes a step named after its variable, so take the value " <>
+        "apart in the steps that use it"
+    )
+  end
+
+  @spec bad_head!(any, String.t(), map) :: no_return()
+  defp bad_head!(head, label, env) do
     compile_error!(
       env,
       meta(head),

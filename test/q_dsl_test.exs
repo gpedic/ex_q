@@ -759,16 +759,22 @@ defmodule Q.DSLTest do
                "another function that calls this one with it"},
             {"_",
              "defq arguments must be named; _ cannot be an input, since each argument becomes " <>
-               "a step named after its variable"}
+               "a step named after its variable"},
+            {"_x",
+             "defq arguments cannot start with _, got: _x; each argument becomes a step " <>
+               "in the queue, so name it without a leading underscore"},
+            {"__MODULE__", "__MODULE__ is a special form and cannot name a step"}
           ] do
         error = compile_error("defmodule BadArgs do\n  defq f(#{arg}) do\n    b = 1\n  end\nend")
         assert error.description == expected
       end
 
-      error = compile_error("defmodule BadHead do\n  defpq 1 do\n    b = 1\n  end\nend")
+      for head <- ["1", "a = 1", "a + b", "%{a: 1}"] do
+        error = compile_error("defmodule BadHead do\n  defpq #{head} do\n    b = 1\n  end\nend")
 
-      assert error.description ==
-               "expected a function head after defpq, got: 1; write `defpq name(arg) do ... end`"
+        assert error.description ==
+                 "expected a function head after defpq, got: #{head}; write `defpq name(arg) do ... end`"
+      end
     end
 
     test "a queue block inside a defq body points at writing the steps directly" do
